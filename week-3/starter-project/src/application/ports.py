@@ -2,7 +2,12 @@
 
 from typing import Optional, Protocol, runtime_checkable
 
-from src.domain.models import Incident
+from src.domain.models import (
+    DuplicateDetectionResult,
+    Incident,
+    IncidentStatus,
+    SimilarIncidentMatch,
+)
 
 
 @runtime_checkable
@@ -33,4 +38,46 @@ class IncidentRepositoryPort(Protocol):
 
     def check_health(self) -> bool:
         """Verifica la disponibilidad del almacenamiento subyacente."""
+        ...
+
+
+@runtime_checkable
+class IncidentSemanticSearchPort(Protocol):
+    """Contrato estructural para indexación y búsqueda semántica de incidentes."""
+
+    def index_incident(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        component: str,
+        status: IncidentStatus,
+    ) -> None:
+        """Indexa el contenido textual de un incidente en el almacenamiento vectorial."""
+        ...
+
+    def search_similar(
+        self,
+        query_text: str,
+        limit: int = 5,
+        only_open: bool = True,
+        exclude_incident_id: str | None = None,
+        min_similarity: float = 0.45,
+    ) -> list[SimilarIncidentMatch]:
+        """Busca incidentes semánticamente similares ordenados por similitud coseno."""
+        ...
+
+
+@runtime_checkable
+class DuplicateDetectorPort(Protocol):
+    """Contrato estructural para detección de incidentes abiertos duplicados."""
+
+    def detect_open_duplicates(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        duplicate_group_key: str,
+    ) -> DuplicateDetectionResult:
+        """Determina si el incidente coincide con incidentes abiertos existentes."""
         ...

@@ -224,8 +224,8 @@ def test_bdd_scenario_4_container_artifacts_meet_contract() -> None:
     for excluded in (".venv/", ".git/", "**/__pycache__/", "*.db"):
         assert excluded in dockerignore
 
-    # docker-compose.yml: db (postgres:16-alpine, volumen, pg_isready) + api (DATABASE_URL, service_healthy, /health)
-    assert "postgres:16-alpine" in compose
+    # docker-compose.yml: db (PostgreSQL 16 / pgvector, volumen, pg_isready) + api (DATABASE_URL, service_healthy, /health)
+    assert "postgres:16-alpine" in compose or "pgvector/pgvector:pg16" in compose
     assert "/var/lib/postgresql/data" in compose
     assert "pg_isready" in compose
     assert "DATABASE_URL" in compose

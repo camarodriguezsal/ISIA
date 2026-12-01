@@ -2,15 +2,21 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+import sys
 from typing import Optional
 import uuid
 
-from src.application.ports import IncidentRepositoryPort
+from src.application.ports import (
+    DuplicateDetectorPort,
+    IncidentRepositoryPort,
+    IncidentSemanticSearchPort,
+)
 from src.domain.models import (
     Incident,
     IncidentStatus,
     SLAEvaluation,
     SeverityLevel,
+    SimilarIncidentMatch,
     TeamName,
     TriageResult,
 )
@@ -79,8 +85,15 @@ class ActiveIncidentsSummary:
 class IncidentService:
     """Orquesta los casos de uso de IncidentOps reutilizables desde HTTP, CLI o MCP."""
 
-    def __init__(self, repository: Optional[IncidentRepositoryPort] = None) -> None:
+    def __init__(
+        self,
+        repository: Optional[IncidentRepositoryPort] = None,
+        semantic_store: Optional[IncidentSemanticSearchPort] = None,
+        duplicate_detector: Optional[DuplicateDetectorPort] = None,
+    ) -> None:
         self._repository = repository
+        self._semantic_store = semantic_store
+        self._duplicate_detector = duplicate_detector
 
     def triage_incident(self, incident_id: str, raw_text: str) -> TriageResult:
         """Ejecuta el triaje determinista stateless de un reporte de incidente."""
@@ -211,11 +224,37 @@ class IncidentService:
         )
         self._repository.save_incident(incident)
 
-        open_duplicates = self._repository.find_open_duplicates(
-            duplicate_group_key=triage.duplicate_group_key,
-            exclude_incident_id=resolved_id,
-        )
-        duplicate_ids = [dup.incident_id for dup in open_duplicates]
+        if self._duplicate_detector is not None:
+            dedup_result = self._duplicate_detector.detect_open_duplicates(
+                incident_id=resolved_id,
+                title=cleaned_title,
+                raw_text=cleaned_text,
+                duplicate_group_key=triage.duplicate_group_key,
+            )
+            is_duplicate = dedup_result.is_duplicate
+            duplicate_ids = dedup_result.duplicate_of
+        else:
+            open_duplicates = self._repository.find_open_duplicates(
+                duplicate_group_key=triage.duplicate_group_key,
+                exclude_incident_id=resolved_id,
+            )
+            duplicate_ids = [dup.incident_id for dup in open_duplicates]
+            is_duplicate = bool(duplicate_ids)
+
+        if self._semantic_store is not None:
+            try:
+                self._semantic_store.index_incident(
+                    incident_id=incident.incident_id,
+                    title=incident.title,
+                    raw_text=cleaned_text,
+                    component=incident.component,
+                    status=incident.status,
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(
+                    f"[IncidentService] Aviso: no se pudo indexar semánticamente '{incident.incident_id}': {exc}",
+                    file=sys.stderr,
+                )
 
         return CreateIncidentResult(
             incident_id=incident.incident_id,
@@ -227,8 +266,35 @@ class IncidentService:
             recommended_team=triage.recommended_team,
             duplicate_group_key=triage.duplicate_group_key,
             rationale=triage.rationale,
-            is_duplicate=bool(duplicate_ids),
+            is_duplicate=is_duplicate,
             duplicate_of=duplicate_ids,
+        )
+
+    def search_similar_incidents(
+        self,
+        query_text: str,
+        limit: int = 5,
+        only_open: bool = True,
+        min_similarity: float = 0.45,
+    ) -> list[SimilarIncidentMatch]:
+        """Busca incidentes semánticamente similares usando IncidentSemanticSearchPort."""
+        cleaned_query = query_text.strip()
+        if not cleaned_query:
+            raise ValidationError(
+                "El parámetro 'query' no puede estar vacío ni contener solo espacios."
+            )
+        if limit <= 0:
+            raise ValidationError("El parámetro 'limit' debe ser un entero mayor que 0.")
+        if self._semantic_store is None:
+            raise RuntimeError(
+                "El almacenamiento semántico (pgvector) no está configurado o disponible."
+            )
+
+        return self._semantic_store.search_similar(
+            query_text=cleaned_query,
+            limit=limit,
+            only_open=only_open,
+            min_similarity=min_similarity,
         )
 
     def evaluate_incident_sla(
