@@ -1,62 +1,133 @@
-# IncidentOps — Proyecto Semilla (Semana 1)
+# IncidentOps — Semana 2 (SDD, Arquitectura Hexagonal y Contenedores)
 
-**IncidentOps** es un sistema backend en Python gestionado con [`uv`](https://docs.astral.sh/uv/) que administra reportes de incidentes de software, evalúa acuerdos de nivel de servicio (**SLA**) sobre SQLite y ejecuta reglas de **triaje y enrutamiento de tickets**.
+**IncidentOps** es un sistema backend en Python gestionado con [`uv`](https://docs.astral.sh/uv/) para la gestión de incidentes de software, triaje determinista, detección de duplicados y evaluación de acuerdos de nivel de servicio (**SLA**).
 
-Este repositorio sirve como banco de pruebas práctico para la **Semana 1** de *Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)* bajo un enfoque **100% *AI for Software Engineering***.
+En la **Semana 2** de *Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)* el proyecto evolucionó mediante **Spec-Driven Development (SDD)** hacia una **Arquitectura Hexagonal (Puertos y Adaptadores)** con soporte multi-interfaz (**FastAPI** + **Typer CLI**), persistencia dual (**SQLite** / **PostgreSQL 16**) y ejecución reproducible en contenedores (**Docker Compose**).
 
 ---
 
-## Requisitos e Instalación con `uv`
+## Hitos Completados
+
+| Hito | Iniciativa | Especificación |
+| :--- | :--- | :--- |
+| **H001** | Triaje multi-interfaz (HTTP REST y CLI) | [`specs/001-triage-endpoint-manual.md`](specs/001-triage-endpoint-manual.md) |
+| **H002** | Resumen de incidentes activos y filtrado por componente | [`specs/002-active-incidents-summary/`](specs/002-active-incidents-summary/) |
+| **H003** | Ciclo de vida persistente, detección de duplicados y auditoría de SLA | [`specs/003-incident-lifecycle-sla/`](specs/003-incident-lifecycle-sla/) |
+| **H004** | Persistencia relacional dedicada (PostgreSQL) y runtime en contenedores | [`specs/004-postgres-container-runtime/`](specs/004-postgres-container-runtime/) |
+
+---
+
+## Requisitos e Instalación
 
 - **Python 3.10+** y **[`uv`](https://docs.astral.sh/uv/)**.
-- Dependencias declaradas en [`pyproject.toml`](pyproject.toml):
-  - `tiktoken`: Para medir con precisión matemática el consumo de tokens BPE (`o200k_base` / `cl100k_base`) en las distintas estrategias de recolección de contexto.
+- **Docker** y **Docker Compose** (para el runtime con PostgreSQL 16).
 
-Para inicializar el entorno virtual e instalar `tiktoken`:
+Desde la carpeta del proyecto:
 
 ```bash
-cd week-1/starter-project
+cd week-2/starter-project
 uv sync
 ```
 
 ---
 
-## Comandos Principales para la Práctica
+## Arquitectura del Proyecto
 
-Ejecuta todos los comandos desde `week-1/starter-project/` usando `uv run`:
+El proyecto sigue **Arquitectura Hexagonal** con fronteras de importación verificadas estáticamente mediante `ruff` (`src/domain/ruff.toml`, `src/application/ruff.toml`, `src/adapters/inbound/ruff.toml`):
 
-### 1. Fase 1 — Auditoría de Tokens con `tiktoken`: Fuerza Bruta vs. `grep` vs. LSP
-Compara cuántos tokens reales consume leer todos los archivos del repositorio (`glob` + `read`), leer los archivos `.py` coincidentes (`grep` + `read`) o extraer únicamente la definición, firmas de tipos y referencias de un símbolo como lo hace un servidor **LSP**:
-
-```bash
-uv run python -m src.context_audit --symbol evaluate_sla_status
-uv run python -m src.context_audit --symbol get_active_incidents_summary
-uv run python -m src.context_audit --symbol classify_incident_report
+```text
+src/
+├── domain/                  # Dominio puro y determinista (solo stdlib)
+│   ├── models.py            # Entidades y contratos de dominio
+│   ├── sla_calculator.py    # Cálculo de SLA (24/7 para P0/P1, horario hábil para P2/P3)
+│   └── triage_rules.py      # Motor determinista de triaje y enrutamiento
+├── application/             # Casos de uso y puertos (solo stdlib)
+│   ├── ports.py             # IncidentRepositoryPort
+│   └── services.py          # IncidentService
+└── adapters/
+    ├── inbound/             # Adaptadores primarios
+    │   ├── api/             # API REST con FastAPI (app.py, schemas.py)
+    │   └── cli.py           # CLI con Typer
+    └── outbound/            # Adaptadores secundarios
+        ├── sqlite_repository.py
+        ├── postgres_repository.py
+        └── factory.py       # Selección por DATABASE_URL
 ```
 
-Para comparar el impacto en tokens de distintos formatos de serialización de datos (JSON indentado, JSON compacto, YAML, CSV):
+---
+
+## Uso
+
+Todos los comandos se ejecutan desde `week-2/starter-project/` con `uv run`:
+
+### 1. API REST (FastAPI)
 
 ```bash
-uv run python -m src.context_audit --compare-formats
+uv run uvicorn src.adapters.inbound.api.app:app --reload
 ```
 
-### 2. Fase 2 — Benchmark del Repositorio de Incidentes (10,000 registros)
-Ejecuta el escenario con deuda técnica (escaneo completo en memoria y problema de consultas N+1 sobre 10,000 incidentes en SQLite):
+Endpoints disponibles:
+- `GET /health` — Verificación real de conectividad con la base de datos (`SELECT 1`).
+- `POST /api/v1/incidents/triage` — Triaje determinista sin persistencia.
+- `GET /api/v1/incidents/summary` — Resumen de incidentes activos (filtros opcionales: `component`, `reference_time`).
+- `POST /api/v1/incidents` — Registro persistente de incidente con triaje y detección de duplicados abiertos.
+- `GET /api/v1/incidents/{incident_id}/sla` — Auditoría determinista de SLA para un incidente persistido.
+
+### 2. Interfaz de Línea de Comandos (Typer CLI)
 
 ```bash
-uv run python -m src.incident_repository
+# Triaje determinista sin persistencia
+uv run python -m src.adapters.inbound.cli triage \
+  --incident-id INC-1001 \
+  --raw-text "HTTP 502 Bad Gateway en pasarela de pagos"
+
+# Crear incidente persistente
+uv run python -m src.adapters.inbound.cli create \
+  --title "Error 502 en pagos" \
+  --raw-text "URGENTE: HTTP 502 Bad Gateway en pasarela de pagos"
+
+# Resumen de incidentes activos
+uv run python -m src.adapters.inbound.cli summary
+
+# Evaluar SLA de un incidente
+uv run python -m src.adapters.inbound.cli sla --incident-id INC-1001
+
+# Verificar salud de la base de datos
+uv run python -m src.adapters.inbound.cli health
 ```
 
-### 3. Fase 3 — Auditoría del Motor de Triaje (`src/triage_rules.py`)
-Evalúa cómo el motor heurístico actual clasifica los 10 incidentes de [`data/sample_incidents.json`](data/sample_incidents.json) e identifica sus fallos de diseño:
+### 3. Runtime en Contenedores (PostgreSQL 16 + API)
 
 ```bash
-uv run python -m src.triage_rules
+docker compose up -d --build
+docker compose ps
 ```
 
-### 4. Verificación del Cálculo Determinista de SLA (`src/sla_calculator.py`)
-Ejecuta la demostración del cálculo de SLA actual (donde se evidencia el bug de horario hábil en tickets `P2`/`P3`):
+La API queda disponible en `http://localhost:8000` (configurable con `API_PORT`) conectada al servicio `db` (`postgres:16-alpine`).
+
+---
+
+## Calidad, Fronteras y Pruebas
 
 ```bash
-uv run python -m src.sla_calculator
+# Verificar reglas de estilo y fronteras hexagonales con Ruff
+uv run ruff check src/
+
+# Ejecutar suite completa de pruebas BDD (Specs 001–004)
+uv run pytest -v
+
+# Validar configuración de Docker Compose
+docker compose config -q && echo "Compose OK"
 ```
+
+---
+
+## Gobernanza y Documentación
+
+- **Roadmap**: [`docs/ROADMAP.md`](docs/ROADMAP.md)
+- **Constitución técnica**: [`docs/constitution.md`](docs/constitution.md) y [`.specify/memory/constitution.md`](.specify/memory/constitution.md)
+- **ADRs**:
+  - [`docs/adr/002-calculo-sla-horario-habil.md`](docs/adr/002-calculo-sla-horario-habil.md)
+  - [`docs/adr/003-arquitectura-hexagonal.md`](docs/adr/003-arquitectura-hexagonal.md)
+  - [`docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md`](docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md)
+- **Bitácora SDD**: [`SDD_LOG.md`](SDD_LOG.md)
