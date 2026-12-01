@@ -41,6 +41,8 @@ class TriageResponse(BaseModel):
     duplicate_group_key: str
     rationale: str
     consistency_ratio: float
+    strategy: str = "heuristic"
+    similar_incident_ids: list[str] = []
 
     @classmethod
     def from_domain(cls, result: TriageResult) -> "TriageResponse":
@@ -52,6 +54,8 @@ class TriageResponse(BaseModel):
             duplicate_group_key=result.duplicate_group_key,
             rationale=result.rationale,
             consistency_ratio=result.consistency_ratio,
+            strategy=result.strategy,
+            similar_incident_ids=list(result.similar_incident_ids),
         )
 
 
@@ -140,6 +144,8 @@ class IncidentCreatedResponse(BaseModel):
     rationale: str
     is_duplicate: bool
     duplicate_of: list[str]
+    triage_strategy: str = "heuristic"
+    similar_incident_ids: list[str] = []
 
     @classmethod
     def from_result(cls, result: CreateIncidentResult) -> "IncidentCreatedResponse":
@@ -155,6 +161,8 @@ class IncidentCreatedResponse(BaseModel):
             rationale=result.rationale,
             is_duplicate=result.is_duplicate,
             duplicate_of=result.duplicate_of,
+            triage_strategy=result.triage_strategy,
+            similar_incident_ids=list(result.similar_incident_ids),
         )
 
 

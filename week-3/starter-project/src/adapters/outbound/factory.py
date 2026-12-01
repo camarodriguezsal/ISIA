@@ -7,6 +7,10 @@ from src.adapters.outbound.langgraph_duplicate_detector import (
     HeuristicDuplicateDetector,
     LangGraphDuplicateDetector,
 )
+from src.adapters.outbound.langgraph_triage_agent import (
+    LangGraphTriageAgent,
+    RuleBasedTriageClassifier,
+)
 from src.adapters.outbound.pgvector_semantic_store import PgVectorIncidentSemanticStore
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
@@ -14,6 +18,7 @@ from src.application.ports import (
     DuplicateDetectorPort,
     IncidentRepositoryPort,
     IncidentSemanticSearchPort,
+    TriageClassifierPort,
 )
 from src.application.services import IncidentService
 
@@ -63,14 +68,16 @@ def create_repository(database_url: Optional[str] = None) -> IncidentRepositoryP
 
 
 def create_incident_service(database_url: Optional[str] = None) -> IncidentService:
-    """Construye IncidentService conectando repositorio, store vectorial y detector de duplicados."""
+    """Construye IncidentService conectando repositorio, store vectorial y agentes LangGraph."""
     resolved_url = _resolve_database_url(database_url)
     repository = create_repository(database_url=resolved_url)
     heuristic_detector = HeuristicDuplicateDetector(repository=repository)
+    rule_based_triage = RuleBasedTriageClassifier(strategy="heuristic_fallback")
 
     gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
     semantic_store: Optional[IncidentSemanticSearchPort] = None
     duplicate_detector: DuplicateDetectorPort = heuristic_detector
+    triage_classifier: TriageClassifierPort = rule_based_triage
 
     if resolved_url.startswith(POSTGRES_SCHEMES) and gemini_api_key:
         semantic_store = PgVectorIncidentSemanticStore(dsn=resolved_url)
@@ -79,8 +86,15 @@ def create_incident_service(database_url: Optional[str] = None) -> IncidentServi
             fallback_detector=heuristic_detector,
         )
 
+    if gemini_api_key:
+        triage_classifier = LangGraphTriageAgent(
+            semantic_store=semantic_store,
+            fallback_classifier=rule_based_triage,
+        )
+
     return IncidentService(
         repository=repository,
         semantic_store=semantic_store,
         duplicate_detector=duplicate_detector,
+        triage_classifier=triage_classifier,
     )

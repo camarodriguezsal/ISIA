@@ -13,9 +13,10 @@ Toda la lógica de negocio reside en una única fuente de verdad determinista de
   - **Severidades**: `P0`, `P1`, `P2`, `P3`.
   - **Estados (`IncidentStatus`)**: `OPEN`, `IN_PROGRESS`, `ESCALATION_REQUIRED`, `RESOLVED`.
   - **Equipos válidos (`TeamName`)**: `Backend-Core`, `Platform-SRE`, `Data-DBA`, `Security-IAM`.
-- **Reglas de triaje y enrutamiento (`src/domain/triage_rules.py`)**:
-  - La clasificación de reportes (`classify_incident_report`) es determinista y evalúa impacto real, seguridad multi-tenant y radio de afectación, ignorando trampas léxicas aisladas (como `"hoy"`).
-  - La clave de duplicados (`duplicate_group_key`) es generada exclusivamente por el dominio con formato estricto `<component>:<symptom_category>` para detección consistente de incidentes equivalentes.
+- **Reglas de triaje y enrutamiento (`src/domain/triage_rules.py`, enmendado por `ADR-005`)**:
+  - El dominio (`src/domain/`) permanece **100% puro y determinista**, preservando `classify_incident_report` como línea base y mecanismo obligatorio de *fallback*, completamente libre de SDKs de LLM, LangGraph, LangChain, `pgvector` o MCP.
+  - Todo clasificador o agente basado en IA reside exclusivamente en `src/adapters/outbound/` implementando `TriageClassifierPort` (o `DuplicateDetectorPort`), garantizando *fallback* determinista automático ante fallos, timeouts o ausencia de credenciales, y verificación automatizada **100% offline** mediante dobles de prueba.
+  - La clave de duplicados (`duplicate_group_key`) mantiene formato consistente `<component>:<symptom_category>` para detección reproducible de incidentes equivalentes.
 - **Cálculo de SLA y escalamiento (`src/domain/sla_calculator.py`, `ADR-002`)**:
   - `SLA_POLICY_TABLE`:
     - `P0` (`60` min) y `P1` (`240` min): operación continua **24/7**.
@@ -75,5 +76,5 @@ En cumplimiento de `docs/adr/003-arquitectura-hexagonal.md`, `src/` sigue **Puer
 - **Enmiendas**: Toda modificación a principios invariantes o al stack aprobado requiere documentación explícita (y ADR en `docs/adr/` cuando sea una decisión arquitectónica), aprobación del responsable del proyecto y actualización del número de versión siguiendo versionado semántico (`MAJOR.MINOR.PATCH`).
 - **Sincronización**: `.specify/memory/constitution.md` y `docs/constitution.md` deben mantenerse alineados ante cualquier enmienda.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-11-23
+**Version**: 1.1.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-12-01
 

@@ -1,6 +1,6 @@
 """Casos de uso compartidos de IncidentOps (agnósticos al transporte)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import sys
 from typing import Optional
@@ -10,6 +10,7 @@ from src.application.ports import (
     DuplicateDetectorPort,
     IncidentRepositoryPort,
     IncidentSemanticSearchPort,
+    TriageClassifierPort,
 )
 from src.domain.models import (
     Incident,
@@ -58,6 +59,8 @@ class CreateIncidentResult:
     rationale: str
     is_duplicate: bool
     duplicate_of: list[str]
+    triage_strategy: str = "heuristic"
+    similar_incident_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -90,13 +93,23 @@ class IncidentService:
         repository: Optional[IncidentRepositoryPort] = None,
         semantic_store: Optional[IncidentSemanticSearchPort] = None,
         duplicate_detector: Optional[DuplicateDetectorPort] = None,
+        triage_classifier: Optional[TriageClassifierPort] = None,
     ) -> None:
         self._repository = repository
         self._semantic_store = semantic_store
         self._duplicate_detector = duplicate_detector
+        self._triage_classifier = triage_classifier
+
+    def _run_triage(self, incident_id: str, raw_text: str) -> TriageResult:
+        if self._triage_classifier is not None:
+            return self._triage_classifier.classify(
+                incident_id=incident_id,
+                raw_text=raw_text,
+            )
+        return classify_incident_report(incident_id=incident_id, raw_text=raw_text)
 
     def triage_incident(self, incident_id: str, raw_text: str) -> TriageResult:
-        """Ejecuta el triaje determinista stateless de un reporte de incidente."""
+        """Ejecuta el triaje stateless de un reporte (agente LangGraph o reglas deterministas)."""
         cleaned_id = incident_id.strip()
         cleaned_text = raw_text.strip()
 
@@ -109,7 +122,7 @@ class IncidentService:
                 "El campo 'raw_text' no puede estar vacío ni contener solo espacios."
             )
 
-        return classify_incident_report(incident_id=cleaned_id, raw_text=cleaned_text)
+        return self._run_triage(incident_id=cleaned_id, raw_text=cleaned_text)
 
     def get_active_incidents_summary(
         self,
@@ -207,7 +220,7 @@ class IncidentService:
             )
 
         effective_created_at = created_at or datetime.now()
-        triage = classify_incident_report(
+        triage = self._run_triage(
             incident_id=resolved_id,
             raw_text=cleaned_text,
         )
@@ -268,6 +281,8 @@ class IncidentService:
             rationale=triage.rationale,
             is_duplicate=is_duplicate,
             duplicate_of=duplicate_ids,
+            triage_strategy=triage.strategy,
+            similar_incident_ids=list(triage.similar_incident_ids),
         )
 
     def search_similar_incidents(

@@ -62,14 +62,18 @@ def _parse_iso_datetime(value: str | None, field_name: str) -> datetime | None:
 
 @mcp.tool()
 def triage_incident(incident_id: str, raw_text: str) -> dict[str, Any]:
-    """Ejecuta el triaje sin persistencia de un reporte de incidente para determinar severidad y enrutamiento.
+    """Ejecuta el triaje sin persistencia de un reporte de incidente (agente LangGraph con respaldo determinista).
 
     Funcionamiento y efectos:
         Clasifica el texto del incidente determinando su nivel de severidad (`P0` a `P3`),
         componente afectado, equipo recomendado, clave de agrupación de duplicados y
-        justificación. Esta herramienta es de solo consulta y NO persiste ni modifica
-        ningún registro en la base de datos. Úsala cuando necesites evaluar o simular
-        la clasificación de un reporte antes de registrarlo formalmente.
+        justificación. Cuando `GEMINI_API_KEY` está configurada, utiliza `LangGraphTriageAgent`,
+        que primero consulta la memoria semántica (`IncidentSemanticSearchPort` sobre `pgvector`)
+        para recuperar hasta 3 incidentes históricos similares como referencia de consistencia y
+        luego razona la clasificación con Gemini. Si falta `GEMINI_API_KEY`, ocurre un error/timeout
+        del modelo o la salida está fuera de los literales válidos, degrada automáticamente al
+        motor determinista `RuleBasedTriageClassifier` retornando `strategy="heuristic_fallback"`.
+        Esta herramienta es de solo consulta y NO persiste ni modifica ningún registro.
 
     Args:
         incident_id: Identificador único del incidente a clasificar (ej. `'INC-1001'`).
@@ -87,6 +91,9 @@ def triage_incident(incident_id: str, raw_text: str) -> dict[str, Any]:
         - `duplicate_group_key` (str): Clave normalizada de agrupación de incidentes equivalentes.
         - `rationale` (str): Explicación de la clasificación obtenida.
         - `consistency_ratio` (float): Indicador numérico de consistencia de la clasificación.
+        - `strategy` (str): Estrategia ejecutada (`'langgraph_agent'`, `'heuristic_fallback'` o `'heuristic'`).
+        - `similar_incident_ids` (list[str]): Lista de hasta 3 IDs de incidentes históricos similares
+          recuperados desde la memoria semántica como referencia (vacía si no hay coincidencias o en fallback).
 
     Raises:
         ValueError: Si `incident_id` o `raw_text` están vacíos o contienen solo espacios.
@@ -99,7 +106,9 @@ def triage_incident(incident_id: str, raw_text: str) -> dict[str, Any]:
         logger.warning("ValidationError in triage_incident: %s", exc)
         raise ValueError(str(exc)) from exc
 
-    return asdict(result)
+    payload = asdict(result)
+    payload["similar_incident_ids"] = list(result.similar_incident_ids)
+    return payload
 
 
 @mcp.tool()
@@ -109,14 +118,16 @@ def create_incident(
     incident_id: str | None = None,
     created_at: str | None = None,
 ) -> dict[str, Any]:
-    """Clasifica, persiste un nuevo incidente en la base de datos y detecta duplicados abiertos.
+    """Clasifica (con agente LangGraph o fallback), persiste un nuevo incidente y detecta duplicados abiertos.
 
     Funcionamiento y efectos:
         Ejecuta el flujo completo de alta de un incidente: clasifica automáticamente el
-        reporte, lo persiste en el repositorio configurado (SQLite o PostgreSQL) y
-        verifica si ya existen incidentes abiertos equivalentes. Esta herramienta SÍ
-        modifica el estado persistente del sistema. Úsala para registrar oficialmente
-        un nuevo incidente reportado.
+        reporte usando `LangGraphTriageAgent` (enriquecido con memoria semántica de incidentes
+        históricos similares y con respaldo determinista automático `heuristic_fallback` ante
+        errores o ausencia de `GEMINI_API_KEY`), persiste el incidente en la base de datos
+        configurada (SQLite o PostgreSQL), verifica si ya existen incidentes abiertos
+        equivalentes (vía `LangGraphDuplicateDetector` o heurística) e indexa su embedding
+        en `pgvector` si está habilitado. Esta herramienta SÍ modifica el estado persistente.
 
     Args:
         title: Título descriptivo corto del incidente (ej. `'Error 502 en pasarela de pagos'`).
@@ -131,7 +142,7 @@ def create_incident(
             del servidor.
 
     Returns:
-        Diccionario JSON con el incidente persistido y el resultado de detección de duplicados:
+        Diccionario JSON con el incidente persistido y metadatos de triaje y duplicados:
         - `incident_id` (str): Identificador asignado o provisto.
         - `title` (str): Título normalizado del incidente.
         - `component` (str): Componente técnico asignado.
@@ -143,6 +154,8 @@ def create_incident(
         - `rationale` (str): Explicación del triaje.
         - `is_duplicate` (bool): `True` si se detectaron incidentes abiertos duplicados.
         - `duplicate_of` (list[str]): Lista de IDs de incidentes abiertos que coinciden como duplicados.
+        - `triage_strategy` (str): Estrategia de triaje utilizada (`'langgraph_agent'`, `'heuristic_fallback'` o `'heuristic'`).
+        - `similar_incident_ids` (list[str]): Hasta 3 IDs de incidentes históricos similares consultados como contexto.
 
     Raises:
         ValueError: Si `title`, `raw_text` o `incident_id` son inválidos, si `created_at`

@@ -1,62 +1,129 @@
-# IncidentOps — Proyecto Semilla (Semana 1)
+# IncidentOps — Semana 3 (MCP, RAG Semántico con `pgvector` y Agentes LangGraph)
 
-**IncidentOps** es un sistema backend en Python gestionado con [`uv`](https://docs.astral.sh/uv/) que administra reportes de incidentes de software, evalúa acuerdos de nivel de servicio (**SLA**) sobre SQLite y ejecuta reglas de **triaje y enrutamiento de tickets**.
+**IncidentOps** es un sistema backend en Python gestionado con [`uv`](https://docs.astral.sh/uv/) para la gestión de incidentes de software, triaje agéntico con respaldo determinista, búsqueda semántica y evaluación de acuerdos de nivel de servicio (**SLA**).
 
-Este repositorio sirve como banco de pruebas práctico para la **Semana 1** de *Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)* bajo un enfoque **100% *AI for Software Engineering***.
+En la **Semana 3** de *Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)* el proyecto evoluciona su **Arquitectura Hexagonal** incorporando:
+- Un **tercer adaptador primario MCP** (`MCPServer` sobre `stdio`) conectable a **OpenCode**.
+- **Memoria semántica** en **PostgreSQL + `pgvector`** con embeddings de **Gemini (`gemini-embedding-001`, 768 dimensiones)** e índice HNSW coseno.
+- **Dos agentes en LangGraph (`StateGraph`)** detrás de puertos hexagonales:
+  - `LangGraphDuplicateDetector` (*Retrieve + Verify* con cortocircuito sin LLM y *fallback* heurístico).
+  - `LangGraphTriageAgent` (recuperación histórica sobre `IncidentSemanticSearchPort` + razonamiento estructurado con Gemini + *fallback* determinista automático a `RuleBasedTriageClassifier`).
 
 ---
 
-## Requisitos e Instalación con `uv`
+## Hitos Completados
+
+| Hito | Iniciativa | Especificación |
+| :--- | :--- | :--- |
+| **H001** | Triaje multi-interfaz (HTTP REST y CLI) | [`specs/001-triage-endpoint-manual.md`](specs/001-triage-endpoint-manual.md) |
+| **H002** | Resumen de incidentes activos y filtrado por componente | [`specs/002-active-incidents-summary/`](specs/002-active-incidents-summary/) |
+| **H003** | Ciclo de vida persistente, detección de duplicados y auditoría de SLA | [`specs/003-incident-lifecycle-sla/`](specs/003-incident-lifecycle-sla/) |
+| **H004** | Persistencia relacional dedicada (PostgreSQL) y runtime en contenedores | [`specs/004-postgres-container-runtime/`](specs/004-postgres-container-runtime/) |
+| **H005** | Triaje agéntico en LangGraph con memoria semántica y respaldo determinista | [`specs/005-langgraph-triage-agent/`](specs/005-langgraph-triage-agent/) |
+
+---
+
+## Requisitos e Instalación
 
 - **Python 3.10+** y **[`uv`](https://docs.astral.sh/uv/)**.
-- Dependencias declaradas en [`pyproject.toml`](pyproject.toml):
-  - `tiktoken`: Para medir con precisión matemática el consumo de tokens BPE (`o200k_base` / `cl100k_base`) en las distintas estrategias de recolección de contexto.
-
-Para inicializar el entorno virtual e instalar `tiktoken`:
+- **Docker** y **Docker Compose** (para `pgvector/pgvector:pg16`).
+- **OpenCode** y una clave gratuita de **Google AI Studio (`GEMINI_API_KEY`)** para las pruebas en vivo vía MCP.
 
 ```bash
-cd week-1/starter-project
+cd week-3/starter-project
 uv sync
 ```
 
 ---
 
-## Comandos Principales para la Práctica
+## Arquitectura Hexagonal
 
-Ejecuta todos los comandos desde `week-1/starter-project/` usando `uv run`:
+Fronteras de importación verificadas estáticamente mediante `ruff` (`src/domain/ruff.toml`, `src/application/ruff.toml`, `src/adapters/inbound/ruff.toml`):
 
-### 1. Fase 1 — Auditoría de Tokens con `tiktoken`: Fuerza Bruta vs. `grep` vs. LSP
-Compara cuántos tokens reales consume leer todos los archivos del repositorio (`glob` + `read`), leer los archivos `.py` coincidentes (`grep` + `read`) o extraer únicamente la definición, firmas de tipos y referencias de un símbolo como lo hace un servidor **LSP**:
-
-```bash
-uv run python -m src.context_audit --symbol evaluate_sla_status
-uv run python -m src.context_audit --symbol get_active_incidents_summary
-uv run python -m src.context_audit --symbol classify_incident_report
+```text
+src/
+├── domain/                              # Dominio puro y determinista (100% stdlib)
+│   ├── models.py                        # Incident, TriageResult, SimilarIncidentMatch, DuplicateDetectionResult
+│   ├── sla_calculator.py                # Cálculo determinista de SLA
+│   └── triage_rules.py                  # Motor determinista de triaje (baseline y fallback)
+├── application/                         # Casos de uso y puertos (100% stdlib)
+│   ├── ports.py                         # IncidentRepositoryPort, IncidentSemanticSearchPort,
+│   │                                    # DuplicateDetectorPort, TriageClassifierPort
+│   └── services.py                      # IncidentService
+└── adapters/
+    ├── inbound/                         # Adaptadores primarios
+    │   ├── api/                         # API REST con FastAPI (app.py, schemas.py)
+    │   ├── cli.py                       # CLI con Typer
+    │   └── mcp_server.py                # Servidor MCP (MCPServer sobre stdio, logs a sys.stderr)
+    └── outbound/                        # Adaptadores secundarios
+        ├── sqlite_repository.py
+        ├── postgres_repository.py
+        ├── pgvector_semantic_store.py   # pgvector + gemini-embedding-001 (HNSW coseno)
+        ├── langgraph_duplicate_detector.py
+        ├── langgraph_triage_agent.py
+        └── factory.py                   # Composition root vía DATABASE_URL y GEMINI_API_KEY
 ```
 
-Para comparar el impacto en tokens de distintos formatos de serialización de datos (JSON indentado, JSON compacto, YAML, CSV):
+---
+
+## Configuración y Ejecución en Vivo (MCP + `pgvector` + Gemini)
+
+1. Copia la plantilla de variables de entorno (`.env` está ignorado por `.gitignore`):
+   ```bash
+   cp .env.example .env
+   ```
+   Completa `GEMINI_API_KEY` en `.env`.
+
+2. Carga el entorno y levanta PostgreSQL con `pgvector`:
+   ```bash
+   set -a; source .env; set +a
+   docker compose up -d db
+   docker compose ps
+   ```
+
+3. Conecta **OpenCode** al servidor MCP local configurado en [`opencode.json`](opencode.json):
+   ```bash
+   opencode
+   ```
+   Dentro de OpenCode, ejecuta `/mcp` para confirmar `incidentops` en estado `connected` con sus 6 herramientas:
+   - `triage_incident`
+   - `create_incident`
+   - `get_active_incidents_summary`
+   - `evaluate_incident_sla`
+   - `check_health`
+   - `search_similar_incidents`
+
+4. Prueba de *fallback* determinista sin clave de Gemini:
+   ```bash
+   env -u GEMINI_API_KEY uv run python -m src.adapters.inbound.cli triage \
+     --incident-id INC-3306 \
+     --raw-text "URGENTE: El gateway de pagos devuelve HTTP 502 Bad Gateway en todas las transacciones con tarjeta."
+   ```
+
+---
+
+## Calidad, Fronteras y Pruebas (100% Offline)
 
 ```bash
-uv run python -m src.context_audit --compare-formats
+# Verificar fronteras hexagonales y reglas estáticas con Ruff
+uv run ruff check src/
+
+# Ejecutar suite completa (50 pruebas BDD y unitarias 100% offline)
+uv run pytest -v
+
+# Validar configuración de Docker Compose
+docker compose config -q && echo "Compose OK"
 ```
 
-### 2. Fase 2 — Benchmark del Repositorio de Incidentes (10,000 registros)
-Ejecuta el escenario con deuda técnica (escaneo completo en memoria y problema de consultas N+1 sobre 10,000 incidentes en SQLite):
+---
 
-```bash
-uv run python -m src.incident_repository
-```
+## Gobernanza y Evidencia
 
-### 3. Fase 3 — Auditoría del Motor de Triaje (`src/triage_rules.py`)
-Evalúa cómo el motor heurístico actual clasifica los 10 incidentes de [`data/sample_incidents.json`](data/sample_incidents.json) e identifica sus fallos de diseño:
-
-```bash
-uv run python -m src.triage_rules
-```
-
-### 4. Verificación del Cálculo Determinista de SLA (`src/sla_calculator.py`)
-Ejecuta la demostración del cálculo de SLA actual (donde se evidencia el bug de horario hábil en tickets `P2`/`P3`):
-
-```bash
-uv run python -m src.sla_calculator
-```
+- **Roadmap**: [`docs/ROADMAP.md`](docs/ROADMAP.md)
+- **Constitución técnica**: [`.specify/memory/constitution.md`](.specify/memory/constitution.md) (v1.1.0) y [`docs/constitution.md`](docs/constitution.md)
+- **ADRs**:
+  - [`docs/adr/002-calculo-sla-horario-habil.md`](docs/adr/002-calculo-sla-horario-habil.md)
+  - [`docs/adr/003-arquitectura-hexagonal.md`](docs/adr/003-arquitectura-hexagonal.md)
+  - [`docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md`](docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md)
+  - [`docs/adr/005-agente-triaje-langgraph-con-fallback.md`](docs/adr/005-agente-triaje-langgraph-con-fallback.md)
+- **Bitácora de Semana 3**: [`TRIAGE_AGENT_LOG.md`](TRIAGE_AGENT_LOG.md)

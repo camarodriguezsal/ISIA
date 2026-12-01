@@ -7,7 +7,7 @@ from typing import Optional
 
 import typer
 
-from src.adapters.outbound.factory import create_repository
+from src.adapters.outbound.factory import create_incident_service, create_repository
 from src.application.services import (
     DuplicateIncidentIdError,
     IncidentNotFoundError,
@@ -33,14 +33,16 @@ def triage_command(
     ),
 ) -> None:
     """Clasifica y enruta un incidente imprimiendo el TriageResult en JSON por stdout."""
-    service = IncidentService()
+    service = create_incident_service()
     try:
         result = service.triage_incident(incident_id=incident_id, raw_text=raw_text)
     except ValidationError as exc:
         typer.echo(f"Error de validación: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 
-    typer.echo(json.dumps(asdict(result), ensure_ascii=False))
+    payload = asdict(result)
+    payload["similar_incident_ids"] = list(result.similar_incident_ids)
+    typer.echo(json.dumps(payload, ensure_ascii=False))
 
 
 @app.command("summary")
@@ -115,7 +117,7 @@ def create_command(
             )
             raise typer.Exit(code=1) from exc
 
-    service = IncidentService(repository=create_repository())
+    service = create_incident_service()
     try:
         result = service.create_incident(
             title=title,
