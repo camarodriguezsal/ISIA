@@ -1,0 +1,130 @@
+[
+  {
+    "case_id": "DEDUP-01",
+    "category": "lexical_duplicate",
+    "inputs": {
+      "incident_id": "INC-1006",
+      "title": "Error 502 en pasarela de cobros con tarjeta",
+      "raw_text": "Otra vez cayó la pasarela de cobros con tarjeta, a nuestros clientes les sale error 502 al intentar pagar el carrito de compras.",
+      "duplicate_group_key": "payments-gateway:http-502-outage"
+    },
+    "expectations": {
+      "is_duplicate": true,
+      "duplicate_of": ["INC-1001"],
+      "expected_agent_strategy": "langgraph_semantic_agent",
+      "notes": "Duplicado léxico clásico de INC-1001 desde data/sample_incidents.json."
+    }
+  },
+  {
+    "case_id": "DEDUP-02",
+    "category": "lexical_duplicate",
+    "inputs": {
+      "incident_id": "INC-3101",
+      "title": "Error 502 en pasarela de pagos",
+      "raw_text": "URGENTE: El gateway de pagos devuelve HTTP 502 Bad Gateway en cobros con tarjeta.",
+      "duplicate_group_key": "payments-gateway:http-502-outage"
+    },
+    "expectations": {
+      "is_duplicate": true,
+      "duplicate_of": ["INC-1001"],
+      "expected_agent_strategy": "langgraph_semantic_agent",
+      "notes": "Duplicado léxico de INC-1001 de la Práctica Guiada de Semana 3."
+    }
+  },
+  {
+    "case_id": "DEDUP-03",
+    "category": "paraphrased_duplicate",
+    "inputs": {
+      "incident_id": "INC-1008",
+      "title": "Lentitud en listado de historial de clientes corporativos",
+      "raw_text": "El listado de planes e historial tarda más de 3 segundos en responder cada vez que abrimos la pestaña de clientes corporativos con más de 10,000 registros.",
+      "duplicate_group_key": "reporting-api:corporate-history-latency"
+    },
+    "expectations": {
+      "is_duplicate": true,
+      "duplicate_of": ["INC-1003"],
+      "expected_agent_strategy": "langgraph_semantic_agent",
+      "notes": "Duplicado parafraseado de INC-1003 desde data/sample_incidents.json con clave léxica distinta."
+    }
+  },
+  {
+    "case_id": "DEDUP-04",
+    "category": "paraphrased_duplicate",
+    "inputs": {
+      "incident_id": "INC-3202",
+      "title": "Fallo al finalizar compra en checkout",
+      "raw_text": "Los clientes reportan que no pueden completar compras con tarjeta en la tienda web desde hace 10 minutos.",
+      "duplicate_group_key": "billing-api:checkout-card-failure"
+    },
+    "expectations": {
+      "is_duplicate": true,
+      "duplicate_of": ["INC-1001"],
+      "expected_agent_strategy": "langgraph_semantic_agent",
+      "notes": "Duplicado parafraseado de INC-1001 sin mencionar 502 ni pasarela."
+    }
+  },
+  {
+    "case_id": "DEDUP-05",
+    "category": "false_positive_trap",
+    "inputs": {
+      "incident_id": "INC-3203",
+      "title": "Saturación de tokens JWT en Redis",
+      "raw_text": "El gateway de pagos responde normal, pero el caché Redis de sesiones está rechazando tokens JWT por memoria llena.",
+      "duplicate_group_key": "cache-redis:oom-jwt-rejection"
+    },
+    "expectations": {
+      "is_duplicate": false,
+      "duplicate_of": [],
+      "expected_agent_strategy": "langgraph_semantic_agent",
+      "notes": "Trampa de falso positivo: menciona gateway de pagos pero la causa raíz es OOM en Redis JWT."
+    }
+  },
+  {
+    "case_id": "DEDUP-06",
+    "category": "false_positive_trap",
+    "inputs": {
+      "incident_id": "INC-4101",
+      "title": "Fallo de respaldo nocturno pg_dump por disco lleno",
+      "raw_text": "El job nocturno de pg_dump en PostgreSQL falló porque el volumen de almacenamiento de backups alcanzó el 100% de capacidad en disco. El tráfico de consultas y el pool de conexiones operan con normalidad.",
+      "duplicate_group_key": "database-cluster:backup-disk-full"
+    },
+    "expectations": {
+      "is_duplicate": false,
+      "duplicate_of": [],
+      "expected_agent_strategy": "langgraph_semantic_agent",
+      "notes": "Trampa de falso positivo sobre PostgreSQL: disco de backups lleno es causa raíz distinta a la saturación de pool de INC-1005."
+    }
+  },
+  {
+    "case_id": "DEDUP-07",
+    "category": "unique_incident",
+    "inputs": {
+      "incident_id": "INC-4102",
+      "title": "Rechazo de firma HMAC-SHA256 en webhooks hacia Slack",
+      "raw_text": "Las notificaciones salientes hacia canales de Slack están siendo rechazadas por discrepancia en el encabezado de firma criptográfica HMAC-SHA256.",
+      "duplicate_group_key": "integrations-slack:hmac-signature-mismatch"
+    },
+    "expectations": {
+      "is_duplicate": false,
+      "duplicate_of": [],
+      "expected_agent_strategy": "semantic_short_circuit",
+      "notes": "Incidente completamente único sin relación con el corpus semilla; debe activar cortocircuito sin LLM."
+    }
+  },
+  {
+    "case_id": "DEDUP-08",
+    "category": "unique_incident",
+    "inputs": {
+      "incident_id": "INC-4103",
+      "title": "Desfase horario UTC en cronjobs de inventario",
+      "raw_text": "Los cronjobs de sincronización de stock en bodegas se ejecutan con una hora de desfase tras el cambio de horario de verano por configuración de zona horaria UTC.",
+      "duplicate_group_key": "inventory-cron:utc-timezone-drift"
+    },
+    "expectations": {
+      "is_duplicate": false,
+      "duplicate_of": [],
+      "expected_agent_strategy": "semantic_short_circuit",
+      "notes": "Incidente único ajeno al corpus semilla; debe activar cortocircuito sin invocar al LLM."
+    }
+  }
+]

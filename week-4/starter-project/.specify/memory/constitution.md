@@ -52,8 +52,12 @@ En cumplimiento de `docs/adr/003-arquitectura-hexagonal.md`, `src/` sigue **Puer
 
 - **Verificación estática de fronteras hexagonales**: Todo cambio en `src/` debe pasar la verificación estática de calidad y fronteras de importación con **Ruff** mediante:
   ```bash
-  uv run ruff check src/
+  uv run ruff check src/ evals/ tests/
   ```
+- **Evaluación sistemática de agentes (`evals/`, enmendado por `ADR-006`)**:
+  - Todo código de evaluación (*golden datasets*, *scorers*, jueces LLM y *runners*) reside exclusivamente fuera del núcleo de negocio en `evals/`, manteniendo `mlflow` prohibido estáticamente por Ruff (`TID251`) en `src/domain/`, `src/application/` y `src/adapters/inbound/`.
+  - Las evaluaciones en vivo se ejecutan únicamente contra contenedores dedicados bajo `profiles: ["eval"]` (`db-eval` en `:5433/incidentops_eval` y `mlflow` en `:5000`), con guarda obligatoria que impide alterar la base operativa `db`.
+  - Toda suite de evaluación combina *scorers* deterministas sobre contratos estructurados con *LLM-as-a-Judge* parametrizado (`GEMINI_JUDGE_MODEL`, `generate_rationale_first=True`), pruebas unitarias **100% offline** en `tests/` y auditoría periódica contra juicio humano.
 - **Especificación y pruebas BDD**:
   - Todo comportamiento nuevo o modificado debe especificarse con escenarios **BDD (`Given / When / Then`)**.
   - La suite automatizada debe ejecutarse y aprobarse obligatoriamente con:
@@ -76,5 +80,5 @@ En cumplimiento de `docs/adr/003-arquitectura-hexagonal.md`, `src/` sigue **Puer
 - **Enmiendas**: Toda modificación a principios invariantes o al stack aprobado requiere documentación explícita (y ADR en `docs/adr/` cuando sea una decisión arquitectónica), aprobación del responsable del proyecto y actualización del número de versión siguiendo versionado semántico (`MAJOR.MINOR.PATCH`).
 - **Sincronización**: `.specify/memory/constitution.md` y `docs/constitution.md` deben mantenerse alineados ante cualquier enmienda.
 
-**Version**: 1.1.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-12-01
+**Version**: 1.2.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-12-09
 

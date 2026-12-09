@@ -15,6 +15,7 @@ dependencies = [
     "langgraph>=1.2.25",
     "langchain-google-genai>=4.4.3",
     "pgvector>=0.5.1",
+    "mlflow>=3.14.0",
 ]
 
 [dependency-groups]
