@@ -1,0 +1,15 @@
+extend = "../../../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"sqlite3".msg = "src/adapters/inbound/ no puede importar sqlite3 directamente (ADR-003)."
+"psycopg".msg = "src/adapters/inbound/ no puede importar psycopg directamente (ADR-003, ADR-004)."
+"sqlalchemy".msg = "src/adapters/inbound/ no puede importar SQLAlchemy directamente (ADR-003)."
+"langgraph".msg = "src/adapters/inbound/ no puede importar LangGraph directamente (ADR-003, ADR-005)."
+"langchain_core".msg = "src/adapters/inbound/ no puede importar LangChain directamente (ADR-003, ADR-005)."
+"langchain_google_genai".msg = "src/adapters/inbound/ no puede importar clientes LLM directamente (ADR-003, ADR-005)."
+"pgvector".msg = "src/adapters/inbound/ no puede importar pgvector directamente (ADR-003)."
+"src.adapters.outbound.sqlite_repository".msg = "src/adapters/inbound/ debe obtener repositorios únicamente vía src.adapters.outbound.factory (ADR-003)."
+"src.adapters.outbound.postgres_repository".msg = "src/adapters/inbound/ debe obtener repositorios únicamente vía src.adapters.outbound.factory (ADR-003, ADR-004)."
+"src.adapters.outbound.pgvector_semantic_store".msg = "src/adapters/inbound/ debe componer dependencias únicamente vía src.adapters.outbound.factory (ADR-003)."
+"src.adapters.outbound.langgraph_duplicate_detector".msg = "src/adapters/inbound/ debe componer dependencias únicamente vía src.adapters.outbound.factory (ADR-003)."
+"src.adapters.outbound.langgraph_triage_agent".msg = "src/adapters/inbound/ debe componer dependencias únicamente vía src.adapters.outbound.factory (ADR-003, ADR-005)."
