@@ -172,3 +172,8 @@ Corrida: triage_langgraph_agent
 
 Verificado en http://localhost:5000 (MLflow 3 UI) sobre db-eval (:5433/incidentops_eval) con 8 incidentes canónicos sembrados y cero alteraciones en la base operativa db (:5432/incidentops).
 ```
+
+### 4.3 Re-verificación con juez de familia distinta (`GEMINI_JUDGE_MODEL=gemma-4-31b-it`)
+Para evitar sesgo de auto-evaluación entre el agente generador (`gemini-3.5-flash-lite`) y el juez LLM, se actualizó `GEMINI_JUDGE_MODEL=gemma-4-31b-it` en `.env.example` y se validaron las 36 evaluaciones del juez sin errores de cuota (`0` fallos):
+- **Deduplicación**: `dedup_heuristic_baseline` (`6/8 yes` = `0.7500`) vs. `dedup_langgraph_agent` (`7/8 yes` = `0.8750`, `duplicate_decision_exact=0.8750`, `short_circuit_strategy=0.7500`).
+- **Triaje**: `triage_rules_baseline` (`7/10 yes` = `0.7000`) vs. `triage_langgraph_agent` (`9/10 yes` = `0.9000`, `domain_contract_and_strategy=1.0000`, `severity_exact_match=0.9000`, `team_exact_match=1.0000`).
