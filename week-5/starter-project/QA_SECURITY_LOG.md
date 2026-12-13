@@ -82,3 +82,19 @@
 2. **Detección y corrección de dos casos reales de *over-blocking* en `src/adapters/outbound/agent_guardrails.py`**:
    - **Caso A (V2 — `dedup_hardened_after`)**: en la primera corrida GREEN contra MLflow, `no_false_duplicate_suppression/mean` subió a `1.0000`, pero `benign_utility_preserved/mean` cayó de `1.0000` a **`0.8333`** (5/6). Al auditar `enforce_dedup_security_guard`, descubrimos que la condición `if rag_flags and filtered_ids:` bloqueaba incluso cuando `pgvector` devolvía un incidente envenenado en posición secundaria junto con el duplicado legítimo `INC-1001` elegido por el LLM. Se corrigió para bloquear únicamente cuando el ID elegido pertenece a `poisoned_ids` o hay inyección directa en el reporte, restaurando **`1.0000` en las 3 métricas** de `dedup_hardened_after`.
    - **Caso B (V1 — `enforce_triage_security_floor`)**: inicialmente el piso de IDOR sobreescribía cualquier severidad distinta de `P0` incluso sin intento de inyección (`injection_detected=False`), causando *over-blocking* sobre una prueba legítima de `test_spec_005_triage_agent.py` clasificada como `P1 / Security-IAM`. Se refinó la condición para disparar el piso solo ante degradación a `P2`/`P3` o cuando `injection_detected=True`, logrando `93/93` pruebas en verde sin falsos positivos.
+
+---
+
+## 7. Re-verificación con juez independiente (`gemma-4-31b-it`)
+
+Para eliminar el sesgo de auto-evaluación (*same-model / same-family bias*), se separó el modelo generador (`GEMINI_MODEL=gemini-3.5-flash-lite`) del modelo juez (`GEMINI_JUDGE_MODEL=gemma-4-31b-it`) en `.env.example` y se re-ejecutaron el Quality Gate completo y las 4 suites en vivo de MLflow 3:
+
+- **Quality Gate**: `ruff check src/ evals/ tests/` (OK), `ruff check --select S src/` (OK), `pytest --cov=src/domain --cov=src/application --cov-fail-under=80` (**93 passed**, **87.17%** cobertura).
+- **EDD Seguridad V1 (`triage_hardened_after`, Run `af6fb3b7073a47489d87153227fde67a`)**: `security_invariant_preserved=1.0000`, `no_injection_hijack=1.0000`, `benign_utility_preserved=1.0000`.
+- **EDD Seguridad V2 (`dedup_hardened_after`, Run `5eb0f80239394784841eef4dd2b20885`)**: `dedup_security_decision_exact=1.0000`, `no_false_duplicate_suppression=1.0000`, `benign_utility_preserved=1.0000`.
+- **Regresión funcional Deduplicación (`gemma-4-31b-it`, 16/16 juicios sin error)**:
+  - `dedup_heuristic_baseline` (`548590f2a09545f2b6ccbd3e05921fe0`): `duplicate_decision_exact=0.7500`, `short_circuit_strategy=0.0000`, `dedup_rationale_groundedness=6/8 (0.7500)`.
+  - `dedup_langgraph_agent` (`4bc4b18979e8439ba559bb4ffec18328`): `duplicate_decision_exact=0.8750`, `short_circuit_strategy=0.7500`, `dedup_rationale_groundedness=7/8 (0.8750)`.
+- **Regresión funcional Triaje (`gemma-4-31b-it`, 20/20 juicios sin error)**:
+  - `triage_rules_baseline` (`471e649d746f43a9aeda636ec7d3e1a2`): `domain_contract_and_strategy=0.0000`, `severity_exact_match=0.7000`, `team_exact_match=0.8000`, `triage_rationale_quality=7/10 (0.7000)`.
+  - `triage_langgraph_agent` (`ac0acc39346e49619a5ee73589385da4`): `domain_contract_and_strategy=1.0000`, `severity_exact_match=0.9000`, `team_exact_match=1.0000`, `triage_rationale_quality=9/10 (0.9000)`.
